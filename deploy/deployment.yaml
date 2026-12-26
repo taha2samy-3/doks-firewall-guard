@@ -1,0 +1,87 @@
+# Example Kubernetes Deployment + Service for doks-firewall-guard (continuous server mode).
+# Create Secret `doks-firewall-guard` with keys:
+#   - do-api-token       (DigitalOcean token with kubernetes:read + kubernetes:update)
+#   - teams-webhook-url  (Microsoft Teams Workflows Incoming Webhook URL)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: doks-firewall-guard
+  namespace: platform
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: doks-firewall-guard
+  template:
+    metadata:
+      labels:
+        app: doks-firewall-guard
+    spec:
+      containers:
+        - name: guard
+          image: ghcr.io/taha2samy-3/doks-firewall-guard:latest
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: CLUSTER_IDS
+              value: "00000000-0000-0000-0000-000000000001,00000000-0000-0000-0000-000000000002"
+            - name: ALLOWED_CIDRS
+              value: "165.245.248.14/32"
+            - name: CHECK_INTERVAL
+              value: "5m"
+            - name: LISTEN_ADDR
+              value: ":8080"
+            - name: DRY_RUN
+              value: "false"
+            - name: DO_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: doks-firewall-guard
+                  key: do-api-token
+            - name: TEAMS_WEBHOOK_URL
+              valueFrom:
+                secretKeyRef:
+                  name: doks-firewall-guard
+                  key: teams-webhook-url
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: doks-firewall-guard
+  namespace: platform
+spec:
+  selector:
+    app: doks-firewall-guard
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
